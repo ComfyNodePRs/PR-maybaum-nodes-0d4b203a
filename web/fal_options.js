@@ -8,9 +8,14 @@ const NODES = {
     MaybaumFalVideoUpscale: "video_upscale",
     MaybaumFalVideoInterpolate: "video_interpolate",
     MaybaumFalImageInpaint: "image_inpaint",
+    MaybaumFalImage: "image",
+    MaybaumFalVideo: "video",
 };
-const WIDGETS = ["upscale_factor", "variant", "target_resolution", "creativity", "prompt", "negative_prompt", "strength", "seed", "target_fps", "frames_between", "slowdown_factor"];
-const COMBOS = ["variant", "target_resolution"];
+const WIDGETS = [
+    "upscale_factor", "variant", "target_resolution", "creativity", "prompt", "negative_prompt", "strength", "seed", "target_fps", "frames_between", "slowdown_factor",
+    "aspect_ratio", "image_size", "resolution", "duration", "generate_audio", "batch",
+];
+const COMBOS = ["variant", "target_resolution", "aspect_ratio", "image_size", "resolution", "duration"];
 const CACHE_MS = 10 * 60 * 1000;
 const cache = {};
 
@@ -45,6 +50,10 @@ function applyParam(widget, param, defaults) {
         return;
     }
     if (widget.name === "prompt" || widget.name === "negative_prompt") return;
+    if (param.type === "boolean") {
+        if (defaults && param.default != null) widget.value = param.default;
+        return;
+    }
     // target_fps keeps 0 as "model default".
     if (param.min != null && widget.name !== "target_fps") widget.options.min = param.min;
     if (param.max != null) widget.options.max = param.max;

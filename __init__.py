@@ -2,7 +2,7 @@ from typing_extensions import override
 
 from comfy_api.latest import ComfyExtension, io
 
-from .nodes_fal import MaybaumFalImageInpaint, MaybaumFalImageUpscale, MaybaumFalVideoInterpolate, MaybaumFalVideoUpscale
+from .nodes_fal import MaybaumFalImage, MaybaumFalImageInpaint, MaybaumFalImageUpscale, MaybaumFalVideo, MaybaumFalVideoInterpolate, MaybaumFalVideoUpscale
 from .nodes_keys import MaybaumFalAPIKey, MaybaumOpenRouterAPIKey
 from .nodes_openrouter import MaybaumOpenRouterImage, MaybaumOpenRouterVideo
 
@@ -14,7 +14,7 @@ class MaybaumExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
         return [
             MaybaumOpenRouterAPIKey, MaybaumOpenRouterImage, MaybaumOpenRouterVideo,
-            MaybaumFalAPIKey, MaybaumFalImageUpscale, MaybaumFalImageInpaint, MaybaumFalVideoUpscale, MaybaumFalVideoInterpolate,
+            MaybaumFalAPIKey, MaybaumFalImage, MaybaumFalVideo, MaybaumFalImageUpscale, MaybaumFalImageInpaint, MaybaumFalVideoUpscale, MaybaumFalVideoInterpolate,
         ]
 
 

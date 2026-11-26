@@ -20,6 +20,7 @@ JOB_TIMEOUT = 30 * 60
 
 UPSCALE_WORDS = ("upscal", "increase-resolution", "-sr", "esrgan", "vsr")
 INPAINT_WORDS = ("inpaint", "fill", "eraser", "object-removal")
+EDIT_WORDS = ("edit", "kontext", "reference")
 
 
 def _upscaler(eid, meta):
@@ -28,6 +29,10 @@ def _upscaler(eid, meta):
 
 def _inpainter(eid, meta):
     return any(w in eid.lower() for w in INPAINT_WORDS)
+
+
+def _editor(eid, meta):
+    return any(w in eid.lower() for w in EDIT_WORDS)
 
 
 def _any(eid, meta):
@@ -40,10 +45,18 @@ TASKS = {
     "video_upscale": [("video-to-video", "upscale", _upscaler)],
     "video_interpolate": [("video-to-video", "interpolat", _any)],
     "image_inpaint": [("image-to-image", q, _inpainter) for q in ("inpaint", "fill", "eraser")],
+    "image": [("text-to-image", None, _any), *(("image-to-image", q, _editor) for q in EDIT_WORDS)],
+    "video": [("text-to-video", None, _any), ("image-to-video", None, _any)],
 }
 # Optional node image input -> model parameters it fills, first match wins. An array parameter takes several images.
 INPUTS = {
     "image_inpaint": {"reference_image": ("reference_image_url",)},
+    "image": {"reference_images": ("image_urls", "image_url")},
+    "video": {
+        "first_frame": ("image_url", "first_frame_url", "start_image_url"),
+        "last_frame": ("tail_image_url", "last_frame_url", "end_image_url"),
+        "reference_images": ("image_urls", "reference_image_urls"),
+    },
 }
 # Node widget -> model parameters it fills, first match wins.
 PARAMS = {
@@ -58,8 +71,14 @@ PARAMS = {
     "target_fps": ("target_fps",),
     "frames_between": ("num_frames",),
     "slowdown_factor": ("slowdown_factor",),
+    "aspect_ratio": ("aspect_ratio",),
+    "image_size": ("image_size",),
+    "resolution": ("resolution",),
+    "duration": ("duration",),
+    "generate_audio": ("generate_audio",),
+    "batch": ("num_images",),
 }
-COMBO_WIDGETS = ("variant", "target_resolution")
+COMBO_WIDGETS = ("variant", "target_resolution", "aspect_ratio", "image_size", "resolution", "duration")
 
 # task -> (load time, {endpoint_id: metadata})
 _models = {}

@@ -10,6 +10,7 @@ from comfy_api_nodes.util.conversions import bytesio_to_image_tensor, tensor_to_
 
 from . import fal, sockets
 from .nodes_keys import FalKey
+from .nodes_openrouter import reference_input
 
 # web/fal_options.js fills model, variant and target_resolution from fal and shows only the widgets the model uses.
 WIDGETS = {
@@ -24,6 +25,12 @@ WIDGETS = {
     "target_fps": lambda: io.Int.Input("target_fps", default=0, min=0, max=120, tooltip="0 = model default, usually the source frame rate."),
     "frames_between": lambda: io.Int.Input("frames_between", default=1, min=1, max=8, tooltip="Frames generated between each pair of input frames."),
     "slowdown_factor": lambda: io.Int.Input("slowdown_factor", default=1, min=1, max=8, tooltip="1 keeps the speed, 2 doubles the duration (slow motion)."),
+    "aspect_ratio": lambda: io.Combo.Input("aspect_ratio", options=["auto"]),
+    "image_size": lambda: io.Combo.Input("image_size", options=["auto"], tooltip="Size preset of the model."),
+    "resolution": lambda: io.Combo.Input("resolution", options=["auto"]),
+    "duration": lambda: io.Combo.Input("duration", options=["auto"], tooltip="Duration as the model offers it."),
+    "generate_audio": lambda: io.Boolean.Input("generate_audio", default=True),
+    "batch": lambda: io.Int.Input("batch", default=1, min=1, max=10, tooltip="Images per request."),
 }
 
 
@@ -271,3 +278,87 @@ class MaybaumFalVideoInterpolate(io.ComfyNode):
     def execute(cls, api_key, video, model, **values):
         return run_video(api_key, model, values, video)
 
+
+IMAGE_WIDGETS = ("prompt", "negative_prompt", "aspect_ratio", "image_size", "resolution", "batch", "seed")
+
+
+class MaybaumFalImage(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MaybaumFalImage",
+            display_name="fal Image",
+            category="Maybaum",
+            description="Image generation and editing via fal. Options and inputs appear only if the model supports them.",
+            inputs=[
+                FalKey.Input("api_key", display_name="API Key"),
+                io.Combo.Input("model", options=[], tooltip="Live list from fal: text-to-image and edit models."),
+                *(WIDGETS[w]() for w in IMAGE_WIDGETS),
+                reference_input(),
+            ],
+            outputs=[io.Image.Output(), io.String.Output(display_name="info"), io.Mask.Output(display_name="mask")],
+        )
+
+    @classmethod
+    def validate_inputs(cls, model, aspect_ratio, image_size, resolution, input_types=None):
+        checked = check_values(model, {"aspect_ratio": aspect_ratio, "image_size": image_size, "resolution": resolution})
+        if checked is not True:
+            return checked
+        return check_inputs(model, "image", IMAGE_WIDGETS, sockets.linked(input_types))
+
+    @classmethod
+    def execute(cls, api_key, model, reference_images=None, **values):
+        start = time.time()
+        payload = model_payload(model, values)
+        if reference_images:
+            payload.update(upload_inputs(api_key, model, "image", {"reference_images": [image for batch in reference_images.values() for image in batch]}))
+        result = fal.run(api_key, model, payload)
+        images, masks = [], []
+        for item in result.get("images") or [result["image"]]:
+            image = bytesio_to_image_tensor(BytesIO(fal.download(item["url"])))
+            # Mask as in LoadImage: 1 = transparent. Empty without alpha channel.
+            masks.append(1.0 - image[..., 3] if image.shape[-1] == 4 else torch.zeros(image.shape[:3]))
+            images.append(image[..., :3])
+        return io.NodeOutput(torch.cat(images), format_info(api_key, model, start), torch.cat(masks))
+
+
+VIDEO_WIDGETS = ("prompt", "negative_prompt", "duration", "aspect_ratio", "resolution", "generate_audio", "seed")
+
+
+class MaybaumFalVideo(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MaybaumFalVideo",
+            display_name="fal Video",
+            category="Maybaum",
+            description="Video generation via fal: text-to-video and image-to-video. Options and inputs appear only if the model supports them.",
+            inputs=[
+                FalKey.Input("api_key", display_name="API Key"),
+                io.Combo.Input("model", options=[], tooltip="Live list from fal: text-to-video and image-to-video models."),
+                *(WIDGETS[w]() for w in VIDEO_WIDGETS),
+                io.Image.Input("first_frame", optional=True),
+                io.Image.Input("last_frame", optional=True),
+                reference_input(),
+            ],
+            outputs=[io.Video.Output(), io.String.Output(display_name="info")],
+        )
+
+    @classmethod
+    def validate_inputs(cls, model, duration, aspect_ratio, resolution, input_types=None):
+        checked = check_values(model, {"duration": duration, "aspect_ratio": aspect_ratio, "resolution": resolution})
+        if checked is not True:
+            return checked
+        return check_inputs(model, "video", VIDEO_WIDGETS, sockets.linked(input_types))
+
+    @classmethod
+    def execute(cls, api_key, model, first_frame=None, last_frame=None, reference_images=None, **values):
+        start = time.time()
+        payload = model_payload(model, values)
+        images = {name: [image[0]] for name, image in (("first_frame", first_frame), ("last_frame", last_frame)) if image is not None}
+        if reference_images:
+            images["reference_images"] = [image for batch in reference_images.values() for image in batch]
+        payload.update(upload_inputs(api_key, model, "video", images))
+        result = fal.run(api_key, model, payload)
+        content = fal.download(first_url(result, "video"))
+        return io.NodeOutput(InputImpl.VideoFromFile(BytesIO(content)), format_info(api_key, model, start))
