@@ -16,15 +16,15 @@ ComfyUI neu starten. Die Nodes erscheinen in der Kategorie «Maybaum». Getestet
 ## API-Keys
 
 1. Key erstellen bei [OpenRouter](https://openrouter.ai/settings/keys) oder [fal](https://fal.ai/dashboard/keys).
-2. Node «API Key» einfügen, «Manage keys» klicken.
+2. Node «OpenRouter API Key» oder «fal API Key» einfügen, «Manage keys» klicken.
 3. Alias wählen (z. B. `projekt-a`), Key einfügen, «Verify and save».
-4. Ausgang «API Key» an die anderen Nodes anschliessen.
+4. Ausgang «API Key» an die Nodes desselben Anbieters anschliessen.
 
 Keys bleiben nur im Arbeitsspeicher und müssen nach jedem Neustart neu eingefügt werden. Im Workflow steht nur der Alias. Keys nie in ein Textfeld einer Node schreiben.
 
 ## Nodes
 
-- **API Key** · Wählt den Alias.
+- **OpenRouter API Key**, **fal API Key** · Wählen den Alias.
 - **OpenRouter Image** · Bildgenerierung, optional mit Referenzbildern.
 - **OpenRouter Video** · Videogenerierung, optional mit Start-, Endbild und Referenzen.
 - **fal Image Upscale** · Vergrössert Bilder.
@@ -32,7 +32,7 @@ Keys bleiben nur im Arbeitsspeicher und müssen nach jedem Neustart neu eingefü
 - **fal Video Upscale** · Vergrössert Videos.
 - **fal Video Interpolate** · Höhere Bildrate oder Slow-Motion.
 
-Jede Node zeigt nur die Optionen, die das gewählte Modell unterstützt. «auto» bedeutet: Standard des Modells. Oben rechts stehen die geschätzten Kosten, der Ausgang `info` zeigt die Details zum Run.
+Jede Node zeigt nur die Optionen, die das gewählte Modell unterstützt. Bildeingänge, die das Modell nicht nutzt, heissen «(not used)», nötige «(required)». Passt ein verbundener Eingang nicht zum Modell, bricht ComfyUI vor dem Start ab, bevor Kosten entstehen. «auto» bedeutet: Standard des Modells. Oben rechts stehen die geschätzten Kosten, der Ausgang `info` zeigt die Details zum Run.
 
 ## Datenschutz
 

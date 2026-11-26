@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { markInputs } from "./inputs.js";
 
 // Node -> fal task. The backend maps each widget to a model parameter, see PARAMS in fal.py.
 const NODES = {
@@ -38,7 +39,7 @@ function setHidden(node, widget, hidden) {
 
 function applyParam(widget, param, defaults) {
     if (COMBOS.includes(widget.name)) {
-        widget.options.values = param.required ? param.enum : ["auto", ...param.enum];
+        widget.options.values = param.required ? param.enum : ["auto", ...param.enum.filter((v) => v !== "auto")];
         if (defaults) widget.value = param.default != null ? String(param.default) : widget.options.values[0];
         if (!widget.options.values.includes(widget.value)) widget.value = widget.options.values[0];
         return;
@@ -67,18 +68,21 @@ async function syncOptions(node, task, defaults) {
     if (!model.value) return;
     const request = model.value;
     node.maybaumModel = request;
-    const params = await cached(`/maybaum/fal/params?model=${encodeURIComponent(request)}`);
+    const profile = await cached(`/maybaum/fal/params?task=${task}&model=${encodeURIComponent(request)}`);
     // Only the latest model counts, older responses may arrive later.
     if (node.maybaumModel !== request) return;
     // Parameters not loadable: keep everything visible, the backend checks on execution.
-    if (!params) return;
+    if (!profile) return;
     for (const name of WIDGETS) {
         const widget = node.widgets.find((w) => w.name === name);
         if (!widget) continue;
-        const param = params[name];
+        const param = profile.widgets[name];
         if (param) applyParam(widget, param, defaults && !node.maybaumLoaded);
-        setHidden(node, widget, !param);
+        // Hidden and neutral: the backend does not send it.
+        else if (COMBOS.includes(name)) widget.value = "auto";
+        for (const w of [widget, ...(widget.linkedWidgets ?? [])]) setHidden(node, w, !param);
     }
+    markInputs(node, profile.inputs);
     const price = await cached(`/maybaum/fal/price?model=${encodeURIComponent(request)}`);
     node.maybaumCost = price?.text ?? "";
     node.setDirtyCanvas(true, true);
@@ -99,6 +103,13 @@ app.registerExtension({
             return result;
         };
         node.badges.push(() => new LGraphBadge({ text: node.maybaumCost || "", bgColor: "#35553a", fgColor: "#ffffff" }));
+        const onConnectionsChange = node.onConnectionsChange;
+        node.onConnectionsChange = function (...args) {
+            const result = onConnectionsChange?.apply(this, args);
+            // Autogrow adds and removes reference inputs.
+            markInputs(node, node.maybaumInputs);
+            return result;
+        };
         const onConfigure = node.onConfigure;
         node.onConfigure = function (...args) {
             const result = onConfigure?.apply(this, args);

@@ -8,8 +8,8 @@ import comfy.utils
 from comfy_api.latest import InputImpl, Types, io
 from comfy_api_nodes.util.conversions import bytesio_to_image_tensor, tensor_to_bytesio
 
-from . import fal
-from .nodes_keys import APIKey
+from . import fal, sockets
+from .nodes_keys import FalKey
 
 # web/fal_options.js fills model, variant and target_resolution from fal and shows only the widgets the model uses.
 WIDGETS = {
@@ -34,11 +34,13 @@ def model_payload(model, values):
         if widget not in values:
             continue
         value = values[widget]
-        if value == "auto" or (widget == "target_fps" and value == 0):
+        # "auto" is a real value only if the model offers it.
+        if (value == "auto" and "auto" not in (param["enum"] or [])) or (widget == "target_fps" and value == 0):
             if param["required"]:
                 raise ValueError(f"{widget}: model '{model}' needs a value.")
             continue
-        if widget == "prompt" and not value.strip():
+        # Empty text keeps the model default.
+        if widget in ("prompt", "negative_prompt") and not value.strip():
             continue
         if param["type"] == "integer":
             value = round(float(value))
@@ -53,11 +55,42 @@ def check_values(model, values):
         return f"Could not load parameters of '{model}' from fal: {type(e).__name__}"
     except (KeyError, IndexError, StopIteration):
         return f"Model '{model}' is not available on fal."
-    for widget in fal.COMBO_WIDGETS:
-        value = values.get(widget, "auto")
-        if value != "auto" and value not in (params.get(widget) or {}).get("enum", []):
+    # Widgets the model does not use are hidden and not sent, whatever they hold.
+    for widget, value in values.items():
+        if widget in params and value != "auto" and value not in params[widget]["enum"]:
             return f"{widget} '{value}' is not possible with model '{model}'."
     return True
+
+
+def check_inputs(model, task, widgets, connected, given=()):
+    """Checks the connected image inputs against the model and that the node fills every required parameter.
+    given: parameters the node always fills, like image_url."""
+    try:
+        uses = fal.uses(model, task)
+    except requests.RequestException as e:
+        return f"Could not load parameters of '{model}' from fal: {type(e).__name__}"
+    checked = sockets.check(model, uses, connected)
+    if checked is not True:
+        return checked
+    _, required = fal.inputs(model)
+    params = fal.params(model)
+    provided = set(given) | {i["name"] for i in fal.image_inputs(model, task).values()} | {params[w]["name"] for w in widgets if w in params}
+    if missing := required - provided:
+        return f"Model '{model}' needs {', '.join(sorted(missing))}, which this node does not provide."
+    return True
+
+
+def upload_inputs(api_key, model, task, images):
+    """Uploads images to the model parameters they fill. images: {node input: [image, ...]}."""
+    found = fal.image_inputs(model, task)
+    payload = {}
+    for name, frames in images.items():
+        param = found[name]
+        if not param["list"] and len(frames) > 1:
+            raise ValueError(f"Model '{model}' takes one image on {name}, got {len(frames)}.")
+        urls = [upload_image(api_key, frame) for frame in frames]
+        payload[param["name"]] = urls if param["list"] else urls[0]
+    return payload
 
 
 def first_url(result, kind):
@@ -95,7 +128,7 @@ def video_schema(node_id, display_name, description, widgets):
         category="Maybaum",
         description=description,
         inputs=[
-            APIKey.Input("api_key", display_name="API Key"),
+            FalKey.Input("api_key", display_name="API Key"),
             io.Video.Input("video"),
             io.Combo.Input("model", options=[], tooltip="Live list from fal."),
             *(WIDGETS[w]() for w in widgets),
@@ -123,7 +156,7 @@ class MaybaumFalImageUpscale(io.ComfyNode):
             category="Maybaum",
             description="Image upscaling via fal. Every image of a batch is upscaled on its own. Options appear only if the model supports them.",
             inputs=[
-                APIKey.Input("api_key", display_name="API Key"),
+                FalKey.Input("api_key", display_name="API Key"),
                 io.Image.Input("image"),
                 io.Combo.Input("model", options=[], tooltip="Live list from fal."),
                 *(WIDGETS[w]() for w in ("upscale_factor", "variant", "target_resolution", "creativity", "prompt")),
@@ -161,7 +194,7 @@ class MaybaumFalImageInpaint(io.ComfyNode):
             category="Maybaum",
             description="Inpainting via fal: the model repaints the masked area. Every image of a batch runs on its own. Options appear only if the model supports them.",
             inputs=[
-                APIKey.Input("api_key", display_name="API Key"),
+                FalKey.Input("api_key", display_name="API Key"),
                 io.Image.Input("image"),
                 io.Mask.Input("mask", tooltip="White (1) = repaint. Paint it in the mask editor of «Load Image»."),
                 io.Combo.Input("model", options=[], tooltip="Live list from fal."),
@@ -173,18 +206,14 @@ class MaybaumFalImageInpaint(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, model):
+    def validate_inputs(cls, model, input_types=None):
         checked = check_values(model, {})
         if checked is not True:
             return checked
-        names, required = fal.inputs(model)
+        names, _ = fal.inputs(model)
         if not names & {"mask_url", "mask_image_url"}:
             return f"Model '{model}' takes no mask."
-        params = fal.params(model)
-        provided = {"image_url", "mask_url", "mask_image_url", "reference_image_url"} | {params[w]["name"] for w in INPAINT_WIDGETS if w in params}
-        if missing := required - provided:
-            return f"Model '{model}' needs {', '.join(sorted(missing))}, which this node does not provide."
-        return True
+        return check_inputs(model, "image_inpaint", INPAINT_WIDGETS, sockets.linked(input_types), given=("image_url", "mask_url", "mask_image_url"))
 
     @classmethod
     def execute(cls, api_key, image, mask, model, keep_unmasked, reference_image=None, **values):
@@ -192,8 +221,8 @@ class MaybaumFalImageInpaint(io.ComfyNode):
         names, _ = fal.inputs(model)
         mask_name = next(n for n in ("mask_url", "mask_image_url") if n in names)
         params = model_payload(model, values)
-        if reference_image is not None and "reference_image_url" in names:
-            params["reference_image_url"] = upload_image(api_key, reference_image[0])
+        if reference_image is not None:
+            params.update(upload_inputs(api_key, model, "image_inpaint", {"reference_image": [reference_image[0]]}))
         height, width = image.shape[1:3]
         mask = resize_to(mask.unsqueeze(-1), height, width)
         images = []
@@ -241,3 +270,4 @@ class MaybaumFalVideoInterpolate(io.ComfyNode):
     @classmethod
     def execute(cls, api_key, video, model, **values):
         return run_video(api_key, model, values, video)
+

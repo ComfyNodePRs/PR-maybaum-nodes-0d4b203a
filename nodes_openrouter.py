@@ -9,8 +9,8 @@ import comfy.model_management
 from comfy_api.latest import InputImpl, Types, io
 from comfy_api_nodes.util.conversions import bytesio_to_image_tensor, tensor_to_data_uri, video_to_base64_string
 
-from . import openrouter
-from .nodes_keys import APIKey
+from . import openrouter, sockets
+from .nodes_keys import OpenRouterKey
 
 # All values OpenRouter knows. web/openrouter_options.js shows only the ones the model allows,
 # validate_inputs checks against the model list. "auto" means: not sent, model default.
@@ -48,7 +48,7 @@ class MaybaumOpenRouterImage(io.ComfyNode):
             category="Maybaum",
             description="Image generation via OpenRouter (/api/v1/images). Options appear only if the model supports them.",
             inputs=[
-                APIKey.Input("api_key", display_name="API Key"),
+                OpenRouterKey.Input("api_key", display_name="API Key"),
                 io.String.Input("prompt", multiline=True),
                 io.Combo.Input("model", options=[], tooltip="Live list from OpenRouter."),
                 io.Combo.Input("aspect_ratio", options=IMAGE_ASPECT_RATIOS),
@@ -64,13 +64,16 @@ class MaybaumOpenRouterImage(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, model, aspect_ratio, resolution, quality, output_format, transparent_background, batch, reference_images=None):
+    def validate_inputs(cls, model, aspect_ratio, resolution, quality, output_format, transparent_background, batch, reference_images=None, input_types=None):
         if transparent_background and output_format == "jpeg":
             return "Transparent background does not work with output_format jpeg."
-        return openrouter.check_options(
+        checked = openrouter.check_options(
             "images", model, aspect_ratio=aspect_ratio, resolution=resolution, quality=quality,
             output_format=output_format, transparent_background=transparent_background, batch=batch,
         )
+        if checked is not True:
+            return checked
+        return sockets.check(model, openrouter.inputs("images", model), sockets.linked(input_types))
 
     @classmethod
     def execute(cls, api_key, prompt, model, aspect_ratio, resolution, quality, seed, output_format, transparent_background, batch, reference_images=None):
@@ -112,7 +115,7 @@ class MaybaumOpenRouterVideo(io.ComfyNode):
             category="Maybaum",
             description="Video generation via OpenRouter (/api/v1/videos, asynchronous). Options appear only if the model supports them.",
             inputs=[
-                APIKey.Input("api_key", display_name="API Key"),
+                OpenRouterKey.Input("api_key", display_name="API Key"),
                 io.String.Input("prompt", multiline=True),
                 io.Combo.Input("model", options=[], tooltip="Live list from OpenRouter."),
                 io.Combo.Input("duration", options=VIDEO_DURATIONS, tooltip="Seconds."),
@@ -129,8 +132,11 @@ class MaybaumOpenRouterVideo(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, model, duration, resolution, aspect_ratio, reference_images=None):
-        return openrouter.check_options("videos", model, duration=duration, resolution=resolution, aspect_ratio=aspect_ratio)
+    def validate_inputs(cls, model, duration, resolution, aspect_ratio, reference_images=None, input_types=None):
+        checked = openrouter.check_options("videos", model, duration=duration, resolution=resolution, aspect_ratio=aspect_ratio)
+        if checked is not True:
+            return checked
+        return sockets.check(model, openrouter.inputs("videos", model), sockets.linked(input_types))
 
     @classmethod
     def execute(cls, api_key, prompt, model, duration, resolution, aspect_ratio, generate_audio, seed, first_frame=None, last_frame=None, reference_video=None, reference_images=None):

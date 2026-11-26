@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { markInputs } from "./inputs.js";
 
 // Widgets that depend on the model. What the model cannot do is hidden and set to neutral.
 // combo: values from the model, neutral "auto" · max: upper limit from the model, neutral 1
@@ -86,7 +87,7 @@ async function syncOptions(node, config) {
     if (!all) return;
     model.options.values = Object.keys(all).sort();
     if (!(model.value in all)) model.value = model.options.values[0];
-    const caps = all[model.value] ?? {};
+    const caps = all[model.value]?.widgets ?? {};
     for (const [name, type] of Object.entries(config.widgets)) {
         const widget = node.widgets.find((w) => w.name === name);
         if (!widget) continue;
@@ -102,7 +103,7 @@ async function syncOptions(node, config) {
         }
         for (const w of [widget, ...(widget.linkedWidgets ?? [])]) setHidden(node, w, !cap);
     }
-    node.setDirtyCanvas(true, true);
+    markInputs(node, all[model.value]?.inputs);
     updateCost(node, config);
 }
 
@@ -132,6 +133,8 @@ app.registerExtension({
         const onConnectionsChange = node.onConnectionsChange;
         node.onConnectionsChange = function (...args) {
             const result = onConnectionsChange?.apply(this, args);
+            // Autogrow adds and removes reference inputs.
+            markInputs(node, node.maybaumInputs);
             updateCost(node, config);
             return result;
         };

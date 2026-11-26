@@ -12,11 +12,21 @@ const STYLE = `
 .maybaum-keys .status { min-height: 1.2em; font-size: 12px; }
 `;
 
-async function refreshAliases() {
-    const res = await api.fetchApi("/maybaum/keys/aliases");
-    const aliases = await res.json();
+// Node -> provider. Each provider has its own aliases.
+const NODES = {
+    MaybaumOpenRouterAPIKey: { provider: "openrouter", name: "OpenRouter" },
+    MaybaumFalAPIKey: { provider: "fal", name: "fal" },
+};
+
+async function fetchAliases(provider) {
+    const res = await api.fetchApi(`/maybaum/keys/${provider}`);
+    return await res.json();
+}
+
+async function refreshAliases(provider) {
+    const aliases = await fetchAliases(provider);
     for (const node of app.graph.nodes) {
-        if (node.comfyClass !== "MaybaumAPIKey") continue;
+        if (NODES[node.comfyClass]?.provider !== provider) continue;
         const widget = node.widgets?.find((w) => w.name === "alias");
         if (!widget) continue;
         widget.options.values = aliases;
@@ -25,12 +35,7 @@ async function refreshAliases() {
     }
 }
 
-async function fetchKeys() {
-    const res = await api.fetchApi("/maybaum/keys");
-    return await res.json();
-}
-
-function openDialog(node) {
+function openDialog(node, { provider, name: providerName }) {
     if (!document.getElementById("maybaum-keys-style")) {
         const style = document.createElement("style");
         style.id = "maybaum-keys-style";
@@ -42,13 +47,12 @@ function openDialog(node) {
     overlay.className = "maybaum-keys-overlay";
     overlay.innerHTML = `
         <div class="maybaum-keys">
-            <h3>API keys</h3>
-            <p>An alias is a name of your choice, for example per project or account. It holds an OpenRouter key, a fal key or both. Keys stay in ComfyUI's memory only. Add them again after a restart.</p>
+            <h3>${providerName} API keys</h3>
+            <p>An alias is a name of your choice, for example per project or account. Keys stay in ComfyUI's memory only. Add them again after a restart.</p>
             <div class="list"></div>
             <input class="alias" placeholder="Alias, e.g. project-a" autocomplete="off">
-            <input class="key" name="openrouter" type="password" placeholder="OpenRouter API key" autocomplete="off">
-            <input class="key" name="fal" type="password" placeholder="fal API key" autocomplete="off">
-            <p>Leave a field empty to keep the key already loaded for this alias.</p>
+            <input class="key" type="password" placeholder="${providerName} API key" autocomplete="off">
+            <p>Saving an existing alias replaces its key.</p>
             <div class="row">
                 <button class="save">Verify and save</button>
                 <button class="close">Close</button>
@@ -59,12 +63,11 @@ function openDialog(node) {
 
     const list = overlay.querySelector(".list");
     const aliasInput = overlay.querySelector(".alias");
-    const keyInputs = [...overlay.querySelectorAll(".key")];
-    const clearKeys = () => keyInputs.forEach((input) => (input.value = ""));
+    const keyInput = overlay.querySelector(".key");
     const status = overlay.querySelector(".status");
 
     const close = () => {
-        clearKeys();
+        keyInput.value = "";
         overlay.remove();
         document.removeEventListener("keydown", onKey);
     };
@@ -77,9 +80,8 @@ function openDialog(node) {
     });
     overlay.querySelector(".close").addEventListener("click", close);
 
-    const renderList = (loaded) => {
+    const renderList = (aliases) => {
         list.replaceChildren();
-        const aliases = Object.keys(loaded);
         if (!aliases.length) {
             list.textContent = "No keys loaded yet.";
             return;
@@ -88,19 +90,19 @@ function openDialog(node) {
             const row = document.createElement("div");
             row.className = "row";
             const name = document.createElement("span");
-            name.textContent = `${alias} · ${loaded[alias].join(", ")}`;
-            name.title = "Click to add or replace a key for this alias";
+            name.textContent = alias;
+            name.title = "Click to replace the key of this alias";
             name.style.cursor = "pointer";
             name.addEventListener("click", () => {
                 aliasInput.value = alias;
-                keyInputs[0].focus();
+                keyInput.focus();
             });
             const remove = document.createElement("button");
             remove.textContent = "Remove";
             remove.addEventListener("click", async () => {
-                const res = await api.fetchApi(`/maybaum/keys/${encodeURIComponent(alias)}`, { method: "DELETE" });
+                const res = await api.fetchApi(`/maybaum/keys/${provider}/${encodeURIComponent(alias)}`, { method: "DELETE" });
                 renderList(await res.json());
-                refreshAliases();
+                refreshAliases(provider);
             });
             row.append(name, remove);
             list.appendChild(row);
@@ -108,45 +110,44 @@ function openDialog(node) {
     };
 
     overlay.querySelector(".save").addEventListener("click", async () => {
-        status.textContent = "Verifying keys ...";
-        const body = { alias: aliasInput.value };
-        for (const input of keyInputs) body[input.name] = input.value;
-        const res = await api.fetchApi("/maybaum/keys", {
+        status.textContent = "Verifying key ...";
+        const res = await api.fetchApi(`/maybaum/keys/${provider}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
+            body: JSON.stringify({ alias: aliasInput.value, key: keyInput.value }),
         });
         const data = await res.json();
         if (!res.ok) {
             status.textContent = data.error;
             return;
         }
-        clearKeys();
+        keyInput.value = "";
         aliasInput.value = "";
-        const parts = [`${data.alias} saved: ${data.providers.join(", ")}`];
+        const parts = [`${data.alias} saved`];
         if (data.label) parts.push(`Label: ${data.label}`);
         if (data.usage != null) parts.push(`Usage: $${data.usage}`);
         if (data.limit_remaining != null) parts.push(`Remaining: $${data.limit_remaining}`);
         status.textContent = parts.join(" · ");
-        await refreshAliases();
+        await refreshAliases(provider);
         const widget = node.widgets?.find((w) => w.name === "alias");
         if (widget) {
             widget.value = data.alias;
             node.setDirtyCanvas(true, true);
         }
-        renderList(await fetchKeys());
+        renderList(await fetchAliases(provider));
     });
 
-    fetchKeys().then(renderList);
+    fetchAliases(provider).then(renderList);
     aliasInput.focus();
 }
 
 app.registerExtension({
     name: "Maybaum.Keys",
     nodeCreated(node) {
-        if (node.comfyClass !== "MaybaumAPIKey") return;
-        const button = node.addWidget("button", "Manage keys", null, () => openDialog(node), { serialize: false });
+        const config = NODES[node.comfyClass];
+        if (!config) return;
+        const button = node.addWidget("button", "Manage keys", null, () => openDialog(node, config), { serialize: false });
         button.serialize = false;
-        refreshAliases();
+        refreshAliases(config.provider);
     },
 });

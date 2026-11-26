@@ -22,6 +22,8 @@ RASTER_FORMATS = ("png", "jpeg", "webp")
 
 def request(alias, method, path, timeout=600, **kwargs):
     res = requests.request(method, API_URL + path, headers={**HEADERS, "Authorization": f"Bearer {keys.get(alias, 'openrouter')}"}, timeout=timeout, **kwargs)
+    if res.status_code == 404 and "BYOK" in res.text:
+        raise RuntimeError(f"Model only runs at OpenRouter with your own key for its provider (BYOK). Add that key in the OpenRouter settings or pick another model. {res.text[:300]}")
     if not res.ok:
         raise RuntimeError(f"OpenRouter {method} {path} · Status {res.status_code}: {res.text[:500]}")
     return res
@@ -92,6 +94,17 @@ def capabilities(kind, model):
             if entry.get(name):
                 caps[name] = True
     return caps
+
+
+def inputs(kind, model):
+    """See sockets.py. OpenRouter states reference images for image models and frames for video models."""
+    if kind == "images":
+        references = image_params(model).get("input_references")
+        if references is None:
+            return {"reference_images": "unused"}
+        return {"reference_images": "required" if references.get("min", 0) > 0 else "optional"}
+    frames = _load_models(kind).get(model, {}).get("supported_frame_images") or []
+    return {name: "optional" if name in frames else "unused" for name in ("first_frame", "last_frame")}
 
 
 def check_options(kind, model, **values):
@@ -221,7 +234,7 @@ async def list_capabilities(request):
     kind = request.match_info["kind"]
     if kind not in ("images", "videos"):
         raise web.HTTPNotFound()
-    caps = await asyncio.to_thread(lambda: {m: capabilities(kind, m) for m in _load_models(kind)})
+    caps = await asyncio.to_thread(lambda: {m: {"widgets": capabilities(kind, m), "inputs": inputs(kind, m)} for m in _load_models(kind)})
     return web.json_response(caps)
 
 

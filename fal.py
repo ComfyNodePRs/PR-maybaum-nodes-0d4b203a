@@ -20,12 +20,30 @@ JOB_TIMEOUT = 30 * 60
 
 UPSCALE_WORDS = ("upscal", "increase-resolution", "-sr", "esrgan", "vsr")
 INPAINT_WORDS = ("inpaint", "fill", "eraser", "object-removal")
-# Live search on fal per node, one request per search word. keep() drops search hits that are not this task.
+
+
+def _upscaler(eid, meta):
+    return any(w in f"{eid} {meta['display_name']}".lower() for w in UPSCALE_WORDS)
+
+
+def _inpainter(eid, meta):
+    return any(w in eid.lower() for w in INPAINT_WORDS)
+
+
+def _any(eid, meta):
+    return True
+
+
+# Live search on fal per node: (category, search word or None, keep). keep() drops hits that are not this task.
 TASKS = {
-    "image_upscale": {"q": ("upscale",), "category": "image-to-image", "keep": lambda eid, meta: any(w in f"{eid} {meta['display_name']}".lower() for w in UPSCALE_WORDS)},
-    "video_upscale": {"q": ("upscale",), "category": "video-to-video", "keep": lambda eid, meta: any(w in f"{eid} {meta['display_name']}".lower() for w in UPSCALE_WORDS)},
-    "video_interpolate": {"q": ("interpolat",), "category": "video-to-video", "keep": lambda eid, meta: True},
-    "image_inpaint": {"q": ("inpaint", "fill", "eraser"), "category": "image-to-image", "keep": lambda eid, meta: any(w in eid.lower() for w in INPAINT_WORDS)},
+    "image_upscale": [("image-to-image", "upscale", _upscaler)],
+    "video_upscale": [("video-to-video", "upscale", _upscaler)],
+    "video_interpolate": [("video-to-video", "interpolat", _any)],
+    "image_inpaint": [("image-to-image", q, _inpainter) for q in ("inpaint", "fill", "eraser")],
+}
+# Optional node image input -> model parameters it fills, first match wins. An array parameter takes several images.
+INPUTS = {
+    "image_inpaint": {"reference_image": ("reference_image_url",)},
 }
 # Node widget -> model parameters it fills, first match wins.
 PARAMS = {
@@ -52,7 +70,9 @@ _prices = {}
 
 
 def _get(params):
-    res = requests.get(f"{API_URL}/models", params=params, timeout=15)
+    # Works without a key, but anonymous requests hit the rate limit fast.
+    key = keys.first("fal")
+    res = requests.get(f"{API_URL}/models", params=params, headers={"Authorization": f"Key {key}"} if key else {}, timeout=15)
     res.raise_for_status()
     return res.json()
 
@@ -61,15 +81,14 @@ def _load_models(task):
     loaded, models = _models.get(task, (0, None))
     if models is not None and time.time() - loaded < MODELS_TTL:
         return models
-    search = TASKS[task]
     found = {}
     try:
-        for q in search["q"]:
+        for category, q, keep in TASKS[task]:
             cursor = None
             while True:
-                data = _get({"q": q, "category": search["category"], "status": "active", "limit": 50, **({"cursor": cursor} if cursor else {})})
+                data = _get({"category": category, "status": "active", "limit": 100, **({"q": q} if q else {}), **({"cursor": cursor} if cursor else {})})
                 for m in data["models"]:
-                    if search["keep"](m["endpoint_id"], m["metadata"]):
+                    if keep(m["endpoint_id"], m["metadata"]):
                         found[m["endpoint_id"]] = m["metadata"]
                 cursor = data.get("next_cursor")
                 if not data.get("has_more"):
@@ -120,7 +139,9 @@ def params(endpoint_id):
         if name is None:
             continue
         prop = props[name]
-        option = next((o for o in [prop, *prop.get("anyOf", []), *prop.get("allOf", [])] if o.get("type") not in (None, "null")), prop)
+        options = [prop, *prop.get("anyOf", []), *prop.get("allOf", [])]
+        # image_size, for example, is a preset name or a custom size object. The presets are the enum.
+        option = next((o for o in options if o.get("enum")), None) or next((o for o in options if o.get("type") not in (None, "null")), prop)
         enum = option.get("enum")
         low, high = option.get("minimum"), option.get("maximum")
         if widget not in COMBO_WIDGETS and enum and all(isinstance(v, (int, float)) for v in enum):
@@ -138,6 +159,30 @@ def params(endpoint_id):
             "required": name in schema.get("required", []),
         }
     return found
+
+
+def image_inputs(endpoint_id, task):
+    """Node image inputs the model takes: {input: {name, list, required}}."""
+    schema = _schema(endpoint_id)
+    props = schema.get("properties", {})
+    found = {}
+    for node_input, names in INPUTS.get(task, {}).items():
+        name = next((n for n in names if n in props), None)
+        if name is None:
+            continue
+        prop = props[name]
+        found[node_input] = {
+            "name": name,
+            "list": any(o.get("type") == "array" for o in [prop, *prop.get("anyOf", [])]),
+            "required": name in schema.get("required", []),
+        }
+    return found
+
+
+def uses(endpoint_id, task):
+    """See sockets.py."""
+    found = image_inputs(endpoint_id, task)
+    return {n: ("required" if found[n]["required"] else "optional") if n in found else "unused" for n in INPUTS.get(task, {})}
 
 
 def price(endpoint_id):
@@ -227,8 +272,11 @@ async def list_models(request):
 
 @routes.get("/maybaum/fal/params")
 async def get_params(request):
+    model, task = request.query["model"], request.query["task"]
+    if task not in TASKS:
+        raise web.HTTPNotFound()
     try:
-        return web.json_response(await asyncio.to_thread(params, request.query["model"]))
+        return web.json_response(await asyncio.to_thread(lambda: {"widgets": params(model), "inputs": uses(model, task)}))
     except requests.RequestException as e:
         return web.json_response({"error": f"Could not load parameters from fal: {e}"}, status=502)
 

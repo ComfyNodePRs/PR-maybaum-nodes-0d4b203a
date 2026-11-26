@@ -12,26 +12,31 @@ VERIFY = {
 }
 
 # Keys live only in this process's RAM. Never store, log or return them.
-# alias -> {provider: key}
-_keys = {}
+# provider -> {alias: key}
+_keys = {provider: {} for provider in PROVIDERS}
 
 
-def check_alias(alias):
-    if alias in _keys:
+def _missing(provider, alias):
+    name = PROVIDERS[provider]
+    return f"No {name} key loaded for alias '{alias}'. Add it on the «{name} API Key» node via «Manage keys»."
+
+
+def check_alias(provider, alias):
+    if alias in _keys[provider]:
         return True
-    return f"No keys loaded for alias '{alias}'. Add them on the «API Key» node via «Manage keys»."
+    return _missing(provider, alias)
 
 
 def get(alias, provider):
-    key = _keys.get(alias, {}).get(provider)
+    key = _keys[provider].get(alias)
     if key is None:
-        raise ValueError(f"No {PROVIDERS[provider]} key loaded for alias '{alias}'. Add it on the «API Key» node via «Manage keys».")
+        raise ValueError(_missing(provider, alias))
     return key
 
 
 def first(provider):
     """Any loaded key of a provider. Only for lookups that bill nobody, like prices."""
-    return next((k[provider] for k in _keys.values() if provider in k), None)
+    return next(iter(_keys[provider].values()), None)
 
 
 def _verify(provider, key):
@@ -39,45 +44,42 @@ def _verify(provider, key):
     return requests.get(url, headers={"Authorization": f"{scheme} {key}"}, timeout=15)
 
 
-def _listing():
-    return {alias: [PROVIDERS[p] for p in sorted(keys)] for alias, keys in sorted(_keys.items())}
+def _provider(request):
+    provider = request.match_info["provider"]
+    if provider not in PROVIDERS:
+        raise web.HTTPNotFound()
+    return provider
 
 
 routes = PromptServer.instance.routes
 
 
-@routes.get("/maybaum/keys/aliases")
+@routes.get("/maybaum/keys/{provider}")
 async def list_aliases(request):
-    return web.json_response(sorted(_keys))
+    return web.json_response(sorted(_keys[_provider(request)]))
 
 
-@routes.get("/maybaum/keys")
-async def list_keys(request):
-    return web.json_response(_listing())
-
-
-@routes.post("/maybaum/keys")
-async def add_keys(request):
+@routes.post("/maybaum/keys/{provider}")
+async def add_key(request):
+    provider = _provider(request)
     data = await request.json()
     alias = str(data.get("alias", "")).strip()
-    new = {p: str(data.get(p) or "").strip() for p in PROVIDERS}
-    new = {p: k for p, k in new.items() if k}
-    if not alias or not new:
-        return web.json_response({"error": "Enter an alias and at least one key."}, status=400)
+    key = str(data.get("key") or "").strip()
+    if not alias or not key:
+        return web.json_response({"error": "Enter an alias and a key."}, status=400)
+    res = await asyncio.to_thread(_verify, provider, key)
+    if not res.ok:
+        return web.json_response({"error": f"{PROVIDERS[provider]} rejected the key (status {res.status_code}). Nothing saved."}, status=400)
     result = {"alias": alias}
-    for provider, key in new.items():
-        res = await asyncio.to_thread(_verify, provider, key)
-        if not res.ok:
-            return web.json_response({"error": f"{PROVIDERS[provider]} rejected the key (status {res.status_code}). Nothing saved."}, status=400)
-        if provider == "openrouter":
-            info = res.json().get("data", {})
-            result.update(label=info.get("label"), limit_remaining=info.get("limit_remaining"), usage=info.get("usage"))
-    _keys.setdefault(alias, {}).update(new)
-    result["providers"] = [PROVIDERS[p] for p in sorted(_keys[alias])]
+    if provider == "openrouter":
+        info = res.json().get("data", {})
+        result.update(label=info.get("label"), limit_remaining=info.get("limit_remaining"), usage=info.get("usage"))
+    _keys[provider][alias] = key
     return web.json_response(result)
 
 
-@routes.delete("/maybaum/keys/{alias}")
-async def delete_keys(request):
-    _keys.pop(request.match_info["alias"], None)
-    return web.json_response(_listing())
+@routes.delete("/maybaum/keys/{provider}/{alias}")
+async def delete_key(request):
+    provider = _provider(request)
+    _keys[provider].pop(request.match_info["alias"], None)
+    return web.json_response(sorted(_keys[provider]))
