@@ -14,23 +14,23 @@ from .nodes_openrouter import reference_input
 
 # web/fal_options.js fills model, variant and target_resolution from fal and shows only the widgets the model uses.
 WIDGETS = {
-    "upscale_factor": lambda: io.Float.Input("upscale_factor", default=2.0, min=1.0, max=200.0, step=0.5, tooltip="Scale factor."),
-    "variant": lambda: io.Combo.Input("variant", options=["auto"], tooltip="Model variant offered by the selected model."),
+    "upscale_factor": lambda: io.Float.Input("upscale_factor", default=2.0, min=1.0, max=200.0, step=0.5),
+    "variant": lambda: io.Combo.Input("variant", options=["auto"]),
     "target_resolution": lambda: io.Combo.Input("target_resolution", options=["auto"]),
-    "creativity": lambda: io.Float.Input("creativity", default=0.5, min=0.0, max=10.0, step=0.05, tooltip="How much detail the model may invent. Range depends on the model."),
-    "prompt": lambda: io.String.Input("prompt", multiline=True, default="", tooltip="Optional guidance for models that accept a prompt."),
-    "negative_prompt": lambda: io.String.Input("negative_prompt", multiline=True, default="", tooltip="What the model should avoid."),
-    "strength": lambda: io.Float.Input("strength", default=0.85, min=0.0, max=1.0, step=0.01, tooltip="How much the masked area may change. Range depends on the model."),
+    "creativity": lambda: io.Float.Input("creativity", default=0.5, min=0.0, max=10.0, step=0.05, tooltip="How much detail the model may invent."),
+    "prompt": lambda: io.String.Input("prompt", multiline=True, default=""),
+    "negative_prompt": lambda: io.String.Input("negative_prompt", multiline=True, default=""),
+    "strength": lambda: io.Float.Input("strength", default=0.85, min=0.0, max=1.0, step=0.01, tooltip="How much the masked area may change."),
     "seed": lambda: io.Int.Input("seed", default=0, min=0, max=2147483647, control_after_generate=True),
-    "target_fps": lambda: io.Int.Input("target_fps", default=0, min=0, max=120, tooltip="0 = model default, usually the source frame rate."),
-    "frames_between": lambda: io.Int.Input("frames_between", default=1, min=1, max=8, tooltip="Frames generated between each pair of input frames."),
-    "slowdown_factor": lambda: io.Int.Input("slowdown_factor", default=1, min=1, max=8, tooltip="1 keeps the speed, 2 doubles the duration (slow motion)."),
+    "target_fps": lambda: io.Int.Input("target_fps", default=0, min=0, max=120, tooltip="0 = model default."),
+    "frames_between": lambda: io.Int.Input("frames_between", default=1, min=1, max=8),
+    "slowdown_factor": lambda: io.Int.Input("slowdown_factor", default=1, min=1, max=8, tooltip="2 = half speed."),
     "aspect_ratio": lambda: io.Combo.Input("aspect_ratio", options=["auto"]),
-    "image_size": lambda: io.Combo.Input("image_size", options=["auto"], tooltip="Size preset of the model."),
+    "image_size": lambda: io.Combo.Input("image_size", options=["auto"]),
     "resolution": lambda: io.Combo.Input("resolution", options=["auto"]),
-    "duration": lambda: io.Combo.Input("duration", options=["auto"], tooltip="Duration as the model offers it."),
+    "duration": lambda: io.Combo.Input("duration", options=["auto"]),
     "generate_audio": lambda: io.Boolean.Input("generate_audio", default=True),
-    "batch": lambda: io.Int.Input("batch", default=1, min=1, max=10, tooltip="Images per request."),
+    "batch": lambda: io.Int.Input("batch", default=1, min=1, max=10),
 }
 
 
@@ -152,7 +152,7 @@ def video_schema(node_id, display_name, description, widgets):
         inputs=[
             FalKey.Input("api_key", display_name="API Key"),
             io.Video.Input("video"),
-            io.Combo.Input("model", options=[], tooltip="Live list from fal."),
+            io.Combo.Input("model", options=[]),
             *(WIDGETS[w]() for w in widgets),
         ],
         outputs=[io.Video.Output(), io.String.Output(display_name="info")],
@@ -176,11 +176,11 @@ class MaybaumFalImageUpscale(io.ComfyNode):
             node_id="MaybaumFalImageUpscale",
             display_name="fal Image Upscale",
             category="Maybaum",
-            description="Image upscaling via fal. Every image of a batch is upscaled on its own. Options appear only if the model supports them.",
+            description="Upscales images via fal.",
             inputs=[
                 FalKey.Input("api_key", display_name="API Key"),
                 io.Image.Input("image"),
-                io.Combo.Input("model", options=[], tooltip="Live list from fal."),
+                io.Combo.Input("model", options=[]),
                 *(WIDGETS[w]() for w in ("upscale_factor", "variant", "target_resolution", "creativity", "prompt")),
             ],
             outputs=[io.Image.Output(), io.String.Output(display_name="info"), io.Mask.Output(display_name="mask")],
@@ -216,15 +216,15 @@ class MaybaumFalImageInpaint(io.ComfyNode):
             node_id="MaybaumFalImageInpaint",
             display_name="fal Image Inpaint",
             category="Maybaum",
-            description="Inpainting via fal: the model repaints the masked area. Every image of a batch runs on its own. Options appear only if the model supports them.",
+            description="Repaints the masked area via fal.",
             inputs=[
                 FalKey.Input("api_key", display_name="API Key"),
                 io.Image.Input("image"),
-                io.Mask.Input("mask", tooltip="White (1) = repaint. Paint it in the mask editor of «Load Image»."),
-                io.Combo.Input("model", options=[], tooltip="Live list from fal."),
+                io.Mask.Input("mask", tooltip="White = repaint."),
+                io.Combo.Input("model", options=[]),
                 *(WIDGETS[w]() for w in INPAINT_WIDGETS),
-                io.Boolean.Input("keep_unmasked", default=True, tooltip="Paste the result into the original only where the mask is, so everything else stays pixel-exact."),
-                io.Image.Input("reference_image", optional=True, tooltip="Reference image. Only models with a reference input use it, for example Flux Kontext Inpaint."),
+                io.Boolean.Input("keep_unmasked", default=True, tooltip="Leaves everything outside the mask unchanged."),
+                io.Image.Input("reference_image", optional=True),
             ],
             outputs=[io.Image.Output(), io.String.Output(display_name="info")],
         )
@@ -267,7 +267,7 @@ class MaybaumFalVideoUpscale(io.ComfyNode):
     def define_schema(cls):
         return video_schema(
             "MaybaumFalVideoUpscale", "fal Video Upscale",
-            "Video upscaling via fal. Options appear only if the model supports them.",
+            "Upscales videos via fal.",
             ("upscale_factor", "variant", "target_resolution", "creativity", "prompt", "target_fps"),
         )
 
@@ -285,7 +285,7 @@ class MaybaumFalVideoInterpolate(io.ComfyNode):
     def define_schema(cls):
         return video_schema(
             "MaybaumFalVideoInterpolate", "fal Video Interpolate",
-            "Frame interpolation via fal: higher frame rate or slow motion. Options appear only if the model supports them.",
+            "Raises the frame rate or creates slow motion via fal.",
             ("variant", "target_fps", "frames_between", "slowdown_factor"),
         )
 
@@ -308,10 +308,10 @@ class MaybaumFalImage(io.ComfyNode):
             node_id="MaybaumFalImage",
             display_name="fal Image",
             category="Maybaum",
-            description="Image generation and editing via fal. Options and inputs appear only if the model supports them.",
+            description="Generates and edits images via fal.",
             inputs=[
                 FalKey.Input("api_key", display_name="API Key"),
-                io.Combo.Input("model", options=[], tooltip="Live list from fal: text-to-image and edit models."),
+                io.Combo.Input("model", options=[]),
                 *(WIDGETS[w]() for w in IMAGE_WIDGETS),
                 reference_input(),
             ],
@@ -353,10 +353,10 @@ class MaybaumFalVideo(io.ComfyNode):
             node_id="MaybaumFalVideo",
             display_name="fal Video",
             category="Maybaum",
-            description="Video generation via fal: text-to-video and image-to-video. Options and inputs appear only if the model supports them.",
+            description="Generates videos from text or images via fal.",
             inputs=[
                 FalKey.Input("api_key", display_name="API Key"),
-                io.Combo.Input("model", options=[], tooltip="Live list from fal: text-to-video and image-to-video models."),
+                io.Combo.Input("model", options=[]),
                 *(WIDGETS[w]() for w in VIDEO_WIDGETS),
                 io.Image.Input("first_frame", optional=True),
                 io.Image.Input("last_frame", optional=True),

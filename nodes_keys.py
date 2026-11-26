@@ -12,9 +12,9 @@ def key_schema(node_id, provider, key_type):
         node_id=node_id,
         display_name=f"{name} API Key",
         category="Maybaum",
-        description=f"Selects a {name} key alias for the other Maybaum nodes. Keys live only in memory and are lost on restart.",
+        description=f"Selects a {name} key for the other Maybaum nodes. Keys are lost on restart.",
         inputs=[
-            io.Combo.Input("alias", options=[], tooltip="Key alias. Add keys via «Manage keys»."),
+            io.Combo.Input("alias", options=[]),
         ],
         outputs=[key_type.Output(display_name="API Key")],
     )
