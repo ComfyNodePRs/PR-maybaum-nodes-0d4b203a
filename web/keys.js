@@ -23,6 +23,11 @@ async function fetchAliases(provider) {
     return await res.json();
 }
 
+// Other Maybaum nodes reload prices and model lists that need a key.
+function keysChanged(provider) {
+    window.dispatchEvent(new CustomEvent("maybaum-keys-changed", { detail: provider }));
+}
+
 async function refreshAliases(provider) {
     const aliases = await fetchAliases(provider);
     for (const node of app.graph.nodes) {
@@ -103,6 +108,7 @@ function openDialog(node, { provider, name: providerName }) {
                 const res = await api.fetchApi(`/maybaum/keys/${provider}/${encodeURIComponent(alias)}`, { method: "DELETE" });
                 renderList(await res.json());
                 refreshAliases(provider);
+                keysChanged(provider);
             });
             row.append(name, remove);
             list.appendChild(row);
@@ -129,6 +135,7 @@ function openDialog(node, { provider, name: providerName }) {
         if (data.limit_remaining != null) parts.push(`Remaining: $${data.limit_remaining}`);
         status.textContent = parts.join(" · ");
         await refreshAliases(provider);
+        keysChanged(provider);
         const widget = node.widgets?.find((w) => w.name === "alias");
         if (widget) {
             widget.value = data.alias;

@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { markInputs } from "./inputs.js";
+import { addCostBadge, markInputs } from "./common.js";
 
 // Node -> fal task. The backend maps each widget to a model parameter, see PARAMS in fal.py.
 const NODES = {
@@ -16,6 +16,8 @@ const WIDGETS = [
     "aspect_ratio", "image_size", "resolution", "duration", "generate_audio", "batch",
 ];
 const COMBOS = ["variant", "target_resolution", "aspect_ratio", "image_size", "resolution", "duration"];
+// Widgets that change the cost estimate.
+const COST_WIDGETS = ["batch", "duration"];
 const CACHE_MS = 10 * 60 * 1000;
 const cache = {};
 
@@ -74,7 +76,12 @@ async function syncOptions(node, task, defaults) {
             defaults = true;
         }
     }
-    if (!model.value) return;
+    if (!model.value) {
+        // Without a key fal rate-limits the model list quickly. Adding one reloads it, see setup().
+        node.maybaumCost = "No model list from fal. Load a fal key or reload the page.";
+        node.setDirtyCanvas(true, true);
+        return;
+    }
     const request = model.value;
     node.maybaumModel = request;
     const profile = await cached(`/maybaum/fal/params?task=${task}&model=${encodeURIComponent(request)}`);
@@ -92,13 +99,32 @@ async function syncOptions(node, task, defaults) {
         for (const w of [widget, ...(widget.linkedWidgets ?? [])]) setHidden(node, w, !param);
     }
     markInputs(node, profile.inputs);
-    const price = await cached(`/maybaum/fal/price?model=${encodeURIComponent(request)}`);
-    node.maybaumCost = price?.text ?? "";
+    updateCost(node, task);
+}
+
+async function updateCost(node, task) {
+    const model = node.widgets?.find((w) => w.name === "model")?.value;
+    if (!model) return;
+    const values = {};
+    for (const name of COST_WIDGETS) values[name] = node.widgets.find((w) => w.name === name)?.value;
+    const request = JSON.stringify({ model, task, values });
+    node.maybaumCostRequest = request;
+    const res = await api.fetchApi("/maybaum/fal/estimate", { method: "POST", body: request });
+    // Only the latest request counts, older responses may arrive later.
+    if (node.maybaumCostRequest !== request) return;
+    node.maybaumCost = res.ok ? (await res.json()).text : "";
     node.setDirtyCanvas(true, true);
 }
 
 app.registerExtension({
     name: "Maybaum.FalOptions",
+    setup() {
+        // Prices and a rate-limited model list need a fal key. Load them as soon as one is added.
+        window.addEventListener("maybaum-keys-changed", (e) => {
+            if (e.detail !== "fal") return;
+            for (const node of app.graph.nodes) if (NODES[node.comfyClass]) syncOptions(node, NODES[node.comfyClass], false);
+        });
+    },
     nodeCreated(node) {
         const task = NODES[node.comfyClass];
         if (!task) return;
@@ -111,7 +137,17 @@ app.registerExtension({
             syncOptions(node, task, true);
             return result;
         };
-        node.badges.push(() => new LGraphBadge({ text: node.maybaumCost || "", bgColor: "#35553a", fgColor: "#ffffff" }));
+        for (const name of COST_WIDGETS) {
+            const widget = node.widgets.find((w) => w.name === name);
+            if (!widget) continue;
+            const widgetCallback = widget.callback;
+            widget.callback = function (...args) {
+                const result = widgetCallback?.apply(this, args);
+                updateCost(node, task);
+                return result;
+            };
+        }
+        addCostBadge(node);
         const onConnectionsChange = node.onConnectionsChange;
         node.onConnectionsChange = function (...args) {
             const result = onConnectionsChange?.apply(this, args);

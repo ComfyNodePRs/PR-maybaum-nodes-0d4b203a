@@ -106,11 +106,24 @@ def first_url(result, kind):
     return result[kind + "s"][0]["url"]
 
 
-def format_info(api_key, model, start):
+def run_info(api_key, model, start, quantities):
+    """Info text and the UI data that shows the run cost on the node. fal reports no cost per request,
+    so it is the unit price times what the run produced."""
+    cost = fal.cost(model, quantities)
     parts = [f"Alias: {api_key}", f"Model: {model}", f"Time: {time.time() - start:.1f} s"]
-    if price := fal.price(model):
-        parts.append(f"Price: {price}")
-    return " · ".join(parts)
+    if cost:
+        parts.append(f"Cost: {cost}")
+    return " · ".join(parts), {"maybaum_cost": [cost]}
+
+
+def image_quantities(images):
+    return {"image": images.shape[0], "megapixel": images.shape[0] * images.shape[1] * images.shape[2] / 1e6}
+
+
+def video_output(api_key, model, start, content):
+    video = InputImpl.VideoFromFile(BytesIO(content))
+    info, ui = run_info(api_key, model, start, {"video": 1, "second": float(video.get_duration())})
+    return io.NodeOutput(video, info, ui=ui)
 
 
 def upload_video(api_key, video):
@@ -124,8 +137,7 @@ def run_video(api_key, model, values, video):
     start = time.time()
     payload = {"video_url": upload_video(api_key, video), **model_payload(model, values)}
     result = fal.run(api_key, model, payload)
-    content = fal.download(first_url(result, "video"))
-    return io.NodeOutput(InputImpl.VideoFromFile(BytesIO(content)), format_info(api_key, model, start))
+    return video_output(api_key, model, start, fal.download(first_url(result, "video")))
 
 
 def video_schema(node_id, display_name, description, widgets):
@@ -186,7 +198,9 @@ class MaybaumFalImageUpscale(io.ComfyNode):
             # Mask as in LoadImage: 1 = transparent. Empty without alpha channel.
             masks.append(1.0 - upscaled[..., 3] if upscaled.shape[-1] == 4 else torch.zeros(upscaled.shape[:3]))
             images.append(upscaled[..., :3])
-        return io.NodeOutput(torch.cat(images), format_info(api_key, model, start), torch.cat(masks))
+        images = torch.cat(images)
+        info, ui = run_info(api_key, model, start, image_quantities(images))
+        return io.NodeOutput(images, info, torch.cat(masks), ui=ui)
 
 
 INPAINT_WIDGETS = ("prompt", "negative_prompt", "strength", "seed")
@@ -240,7 +254,9 @@ class MaybaumFalImageInpaint(io.ComfyNode):
             # Some models return another size. Back to the input size, so the mask fits and the batch stays one size.
             painted = resize_to(bytesio_to_image_tensor(BytesIO(fal.download(first_url(result, "image"))), mode="RGB"), height, width)[0]
             images.append(torch.lerp(single, painted, single_mask) if keep_unmasked else painted)
-        return io.NodeOutput(torch.stack(images), format_info(api_key, model, start))
+        images = torch.stack(images)
+        info, ui = run_info(api_key, model, start, image_quantities(images))
+        return io.NodeOutput(images, info, ui=ui)
 
 
 class MaybaumFalVideoUpscale(io.ComfyNode):
@@ -319,7 +335,9 @@ class MaybaumFalImage(io.ComfyNode):
             # Mask as in LoadImage: 1 = transparent. Empty without alpha channel.
             masks.append(1.0 - image[..., 3] if image.shape[-1] == 4 else torch.zeros(image.shape[:3]))
             images.append(image[..., :3])
-        return io.NodeOutput(torch.cat(images), format_info(api_key, model, start), torch.cat(masks))
+        images = torch.cat(images)
+        info, ui = run_info(api_key, model, start, image_quantities(images))
+        return io.NodeOutput(images, info, torch.cat(masks), ui=ui)
 
 
 VIDEO_WIDGETS = ("prompt", "negative_prompt", "duration", "aspect_ratio", "resolution", "generate_audio", "seed")
@@ -360,5 +378,4 @@ class MaybaumFalVideo(io.ComfyNode):
             images["reference_images"] = [image for batch in reference_images.values() for image in batch]
         payload.update(upload_inputs(api_key, model, "video", images))
         result = fal.run(api_key, model, payload)
-        content = fal.download(first_url(result, "video"))
-        return io.NodeOutput(InputImpl.VideoFromFile(BytesIO(content)), format_info(api_key, model, start))
+        return video_output(api_key, model, start, fal.download(first_url(result, "video")))

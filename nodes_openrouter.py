@@ -32,11 +32,13 @@ def image_urls(images):
     return [{"type": "image_url", "image_url": {"url": tensor_to_data_uri(image)}} for batch in images for image in batch]
 
 
-def format_info(api_key, model, usage, start):
+def run_info(api_key, model, usage, start):
+    """Info text and the UI data that shows the run cost on the node."""
     parts = [f"Alias: {api_key}", f"Model: {model}", f"Time: {time.time() - start:.1f} s"]
-    if usage and usage.get("cost") is not None:
-        parts.append(f"Cost: ${float(usage['cost']):.4f}")
-    return " · ".join(parts)
+    cost = f"${float(usage['cost']):.4f}" if usage and usage.get("cost") is not None else ""
+    if cost:
+        parts.append(f"Cost: {cost}")
+    return " · ".join(parts), {"maybaum_cost": [cost]}
 
 
 class MaybaumOpenRouterImage(io.ComfyNode):
@@ -100,10 +102,10 @@ class MaybaumOpenRouterImage(io.ComfyNode):
             # Mask as in LoadImage: 1 = transparent. Empty without alpha channel.
             masks.append(1.0 - image[..., 3] if image.shape[-1] == 4 else torch.zeros(image.shape[:3]))
             images.append(image[..., :3])
-        info = format_info(api_key, model, data.get("usage"), start)
+        info, ui = run_info(api_key, model, data.get("usage"), start)
         if batch > 1:
             info += f" · Images: {len(images)}"
-        return io.NodeOutput(torch.cat(images), info, torch.cat(masks))
+        return io.NodeOutput(torch.cat(images), info, torch.cat(masks), ui=ui)
 
 
 class MaybaumOpenRouterVideo(io.ComfyNode):
@@ -180,4 +182,5 @@ class MaybaumOpenRouterVideo(io.ComfyNode):
             raise RuntimeError(f"Video job {job_id} · Status {job['status']}: {job.get('error')}")
 
         content = openrouter.request(api_key, "GET", f"/videos/{job_id}/content", params={"index": 0}).content
-        return io.NodeOutput(InputImpl.VideoFromFile(BytesIO(content)), format_info(api_key, model, job.get("usage"), start))
+        info, ui = run_info(api_key, model, job.get("usage"), start)
+        return io.NodeOutput(InputImpl.VideoFromFile(BytesIO(content)), info, ui=ui)

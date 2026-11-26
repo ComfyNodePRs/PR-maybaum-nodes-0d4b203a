@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 
 import requests
@@ -84,7 +85,7 @@ COMBO_WIDGETS = ("variant", "target_resolution", "aspect_ratio", "image_size", "
 _models = {}
 # endpoint_id -> (load time, input schema)
 _schemas = {}
-# endpoint_id -> (load time, price text)
+# endpoint_id -> (load time, unit prices)
 _prices = {}
 
 
@@ -204,20 +205,52 @@ def uses(endpoint_id, task):
     return {n: ("required" if found[n]["required"] else "optional") if n in found else "unused" for n in INPUTS.get(task, {})}
 
 
-def price(endpoint_id):
-    """Unit price as text, empty without a loaded fal key."""
+def _load_prices(endpoint_id):
+    """Unit prices of the model, None without a loaded fal key."""
     key = keys.first("fal")
     if key is None:
-        return ""
-    loaded, text = _prices.get(endpoint_id, (0, None))
-    if text is not None and time.time() - loaded < MODELS_TTL:
-        return text
+        return None
+    loaded, prices = _prices.get(endpoint_id, (0, None))
+    if prices is not None and time.time() - loaded < MODELS_TTL:
+        return prices
     res = requests.get(f"{API_URL}/models/pricing", params={"endpoint_id": endpoint_id}, headers={"Authorization": f"Key {key}"}, timeout=15)
     res.raise_for_status()
-    prices = res.json()["prices"]
-    text = " · ".join(f"{'$' if p['currency'] == 'USD' else p['currency'] + ' '}{p['unit_price']:g}/{p['unit']}" for p in prices)
-    _prices[endpoint_id] = (time.time(), text)
-    return text
+    _prices[endpoint_id] = (time.time(), res.json()["prices"])
+    return _prices[endpoint_id][1]
+
+
+def _money(value, currency):
+    amount = f"{value:.3f}" if value < 0.1 else f"{value:.2f}"
+    return f"${amount}" if currency == "USD" else f"{currency} {amount}"
+
+
+def cost(endpoint_id, quantities):
+    """Cost as text: unit price times quantity where the quantity is known, otherwise the unit price.
+    quantities: {unit: amount}, units singular, e.g. {"image": 2, "megapixel": 2.1} or {"video": 1, "second": 8}."""
+    prices = _load_prices(endpoint_id)
+    if prices is None:
+        return ""
+    parts = []
+    for p in prices:
+        unit = p["unit"].removesuffix("s")
+        if amount := quantities.get(unit.lower()):
+            parts.append("~" + _money(p["unit_price"] * amount, p["currency"]))
+        else:
+            parts.append(f"{_money(p['unit_price'], p['currency'])}/{unit}")
+    return " · ".join(parts)
+
+
+def estimate(endpoint_id, task, values):
+    """Cost before a run. Upscale and inpaint run once per input image, so they show the price per image."""
+    if keys.first("fal") is None:
+        return "Load a fal key to see prices"
+    used = params(endpoint_id)
+    quantities = {"video": 1}
+    if task == "image":
+        quantities["image"] = int(values["batch"]) if "batch" in used else 1
+    if "duration" in used and (seconds := re.match(r"\d+(\.\d+)?", str(values.get("duration")))):
+        quantities["second"] = float(seconds[0])
+    return cost(endpoint_id, quantities)
 
 
 def upload(alias, data, content_type, file_name):
@@ -300,10 +333,13 @@ async def get_params(request):
         return web.json_response({"error": f"Could not load parameters from fal: {e}"}, status=502)
 
 
-@routes.get("/maybaum/fal/price")
-async def get_price(request):
+@routes.post("/maybaum/fal/estimate")
+async def get_estimate(request):
+    data = await request.json()
+    if data.get("task") not in TASKS:
+        raise web.HTTPNotFound()
     try:
-        text = await asyncio.to_thread(price, request.query["model"])
+        text = await asyncio.to_thread(estimate, data["model"], data["task"], data.get("values") or {})
     except requests.RequestException:
         text = ""
     return web.json_response({"text": text})

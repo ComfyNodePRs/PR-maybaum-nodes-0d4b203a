@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { markInputs } from "./inputs.js";
+import { addCostBadge, markInputs } from "./common.js";
 
 // Widgets that depend on the model. What the model cannot do is hidden and set to neutral.
 // combo: values from the model, neutral "auto" · max: upper limit from the model, neutral 1
@@ -138,7 +138,7 @@ app.registerExtension({
             updateCost(node, config);
             return result;
         };
-        node.badges.push(() => new LGraphBadge({ text: node.maybaumCost || "", bgColor: "#35553a", fgColor: "#ffffff" }));
+        addCostBadge(node);
         const onConfigure = node.onConfigure;
         node.onConfigure = function (...args) {
             const result = onConfigure?.apply(this, args);
