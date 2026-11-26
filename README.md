@@ -19,7 +19,7 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/maybaum-ag/maybaum-nodes.git
 ```
 
-ComfyUI neu starten. Die Nodes erscheinen in der Kategorie «Maybaum». Getestet mit ComfyUI v0.42.5.
+ComfyUI neu starten. Die Nodes erscheinen in der Kategorie «Maybaum». Getestet mit ComfyUI v0.45.5.
 
 ## API-Keys
 
@@ -32,9 +32,11 @@ Keys bleiben nur im Arbeitsspeicher und müssen nach jedem Neustart neu eingefü
 
 ## Nodes
 
-Alle Nodes laden ihre Modellliste live vom Anbieter. Jede Node zeigt nur die Optionen, die das gewählte Modell unterstützt, «auto» bedeutet: Standard des Modells. Bildeingänge, die das Modell nicht nutzt, heissen «(not used)», nötige «(required)». Passt ein verbundener Eingang nicht zum Modell, bricht ComfyUI vor dem Start ab, bevor Kosten entstehen.
+Alle Nodes laden ihre Modellliste live vom Anbieter. Jede Node zeigt nur die Optionen, die das gewählte Modell unterstützt, «auto» bedeutet: Standard des Modells. Eingänge, die das Modell nicht nutzt, heissen «(not used)», nötige «(required)». Passt ein verbundener Eingang nicht zum Modell, bricht ComfyUI vor dem Start ab, bevor Kosten entstehen.
 
 Oben rechts auf der Node stehen die geschätzten Kosten für die aktuellen Einstellungen und nach einem Run dessen Kosten («last run»). Bei OpenRouter sind das die abgerechneten Kosten, bei fal Einheitspreis mal Menge, da fal keine Kosten pro Run meldet. fal-Preise erscheinen erst, wenn ein fal-Key geladen ist. Der Ausgang `info` enthält Alias, Modell, Dauer und Kosten des Runs.
+
+Manche Modelle laufen bei OpenRouter nur mit einem eigenen Key des Modellanbieters (BYOK). Die OpenRouter-Nodes melden das beim Run.
 
 ### OpenRouter API Key, fal API Key
 
@@ -42,13 +44,13 @@ Wählen den Alias eines geladenen Keys. «Manage keys» fügt Keys hinzu, prüft
 
 ### OpenRouter LLM
 
-Textgenerierung mit den Sprachmodellen von OpenRouter, z. B. Claude, GPT, Gemini, Llama, DeepSeek. Etwa für Prompts, Bildbeschreibungen oder Übersetzungen.
+Textgenerierung mit den Sprachmodellen von OpenRouter, z. B. Claude, GPT, Gemini.
 
 - **Eingänge:** Prompt, System-Prompt, Bilder (beliebig viele, jedes auch als Batch), Video.
 - **Optionen je nach Modell:** Reasoning-Aufwand, Temperatur, maximale Tokens, Seed, JSON-Ausgabe.
 - **Ausgänge:** Text, `info` mit Tokens.
 
-Die Kosten oben rechts sind der Preis pro Million Tokens für Eingabe und Antwort, da die Länge der Antwort vorher unbekannt ist.
+Die Kosten oben rechts sind der Preis pro Million Tokens für Eingabe und Antwort.
 
 ### OpenRouter Image
 
@@ -65,8 +67,6 @@ Videogenerierung über die Video-Modelle von OpenRouter.
 - **Eingänge:** Prompt, Start- und Endbild, Referenzbilder, Referenzvideo.
 - **Optionen je nach Modell:** Dauer, Auflösung, Seitenverhältnis, Audio, Seed.
 - **Ausgänge:** Video, `info`.
-
-Manche Modelle laufen bei OpenRouter nur mit einem eigenen Key des Modellanbieters (BYOK). Die Node meldet das beim Run.
 
 ### fal Image
 
@@ -93,7 +93,7 @@ Vergrössert Bilder. Jedes Bild eines Batches läuft einzeln.
 
 ### fal Image Inpaint
 
-Malt den maskierten Bereich neu. Maske im Masken-Editor von «Load Image» malen, weiss = neu malen.
+Malt den maskierten Bereich neu. Maske im Masken-Editor von «Load Image» malen, weiss = neu malen. Jedes Bild eines Batches läuft einzeln.
 
 - **Eingänge:** Bild, Maske, optional ein Referenzbild für Modelle wie Flux Kontext Inpaint.
 - **Optionen je nach Modell:** Prompt, Negativ-Prompt, Stärke, Seed. `keep_unmasked` setzt das Ergebnis nur im maskierten Bereich ein, der Rest bleibt pixelgenau.
