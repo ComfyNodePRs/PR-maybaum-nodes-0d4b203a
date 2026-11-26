@@ -6,6 +6,14 @@ Die Nodes nutzen kostenpflichtige Cloud-Dienste. Es braucht ein eigenes Konto mi
 
 ## Installation
 
+Im ComfyUI-Manager nach «Maybaum Nodes» suchen und installieren, oder:
+
+```bash
+comfy node install maybaum-nodes
+```
+
+Oder manuell:
+
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/maybaum-ag/maybaum-nodes.git

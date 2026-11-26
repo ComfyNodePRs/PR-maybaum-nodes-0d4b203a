@@ -1,0 +1,19 @@
+[project]
+name = "maybaum-nodes"
+description = "Image and video generation, upscaling, inpainting and frame interpolation via OpenRouter and fal. Uses your own API keys, kept in memory only."
+version = "1.0.0"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Repository = "https://github.com/maybaum-ag/maybaum-nodes"
+"Bug Tracker" = "https://github.com/maybaum-ag/maybaum-nodes/issues"
+
+[tool.comfy]
+PublisherId = "maybaum"
+DisplayName = "Maybaum Nodes"
+requires-comfyui = ">=0.42.5"
