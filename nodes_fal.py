@@ -36,7 +36,7 @@ WIDGETS = {
 
 def model_payload(model, values):
     """Model parameters from the widget values the model uses."""
-    payload = {}
+    payload = fal.required_defaults(model)
     for widget, param in fal.params(model).items():
         if widget not in values:
             continue
@@ -49,8 +49,11 @@ def model_payload(model, values):
         # Empty text keeps the model default.
         if widget in ("prompt", "negative_prompt") and not value.strip():
             continue
+        # Combo values are text, also for numbers.
         if param["type"] == "integer":
             value = round(float(value))
+        elif param["type"] == "number":
+            value = float(value)
         payload[param["name"]] = value
     return payload
 

@@ -1,4 +1,5 @@
 import asyncio
+import math
 import re
 import time
 
@@ -144,9 +145,16 @@ def _schema(endpoint_id):
 
 
 def inputs(endpoint_id):
-    """All input names of the model and the required ones."""
+    """All input names of the model and the required ones a node has to fill."""
     schema = _schema(endpoint_id)
-    return set(schema.get("properties", {})), set(schema.get("required", []))
+    return set(schema.get("properties", {})), set(schema.get("required", [])) - set(required_defaults(endpoint_id))
+
+
+def required_defaults(endpoint_id):
+    """Required parameters with a default, e.g. prompt_expansion_mode of MiniMax H3 Max. Sent with the default."""
+    schema = _schema(endpoint_id)
+    props = schema.get("properties", {})
+    return {name: props[name]["default"] for name in schema.get("required", []) if "default" in props.get(name, {})}
 
 
 def params(endpoint_id):
@@ -167,6 +175,9 @@ def params(endpoint_id):
         if widget not in COMBO_WIDGETS and enum and all(isinstance(v, (int, float)) for v in enum):
             # Numbers given as a list of allowed values, e.g. creativity [0, 1].
             low, high, enum = min(enum), max(enum), None
+        if widget in COMBO_WIDGETS and enum is None and option.get("type") in ("integer", "number") and low is not None and high is not None and high - low <= 120:
+            # Whole numbers of a range as choices, e.g. duration 5 to 15 seconds of MiniMax H3.
+            enum = list(range(math.ceil(low), math.floor(high) + 1))
         if (widget in COMBO_WIDGETS) != (enum is not None):
             continue
         found[widget] = {
