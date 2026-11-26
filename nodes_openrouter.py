@@ -53,7 +53,7 @@ class MaybaumOpenRouterLLM(io.ComfyNode):
             node_id="MaybaumOpenRouterLLM",
             display_name="OpenRouter LLM",
             category="Maybaum",
-            description="Text generation with language models via OpenRouter (/api/v1/chat/completions). Options appear only if the model supports them.",
+            description="Text generation with language models via OpenRouter (/api/v1/chat/completions).",
             inputs=[
                 OpenRouterKey.Input("api_key", display_name="API Key"),
                 io.String.Input("prompt", multiline=True),
@@ -124,7 +124,7 @@ class MaybaumOpenRouterImage(io.ComfyNode):
             node_id="MaybaumOpenRouterImage",
             display_name="OpenRouter Image",
             category="Maybaum",
-            description="Image generation via OpenRouter (/api/v1/images). Options appear only if the model supports them.",
+            description="Image generation via OpenRouter (/api/v1/images).",
             inputs=[
                 OpenRouterKey.Input("api_key", display_name="API Key"),
                 io.String.Input("prompt", multiline=True),
@@ -191,7 +191,7 @@ class MaybaumOpenRouterVideo(io.ComfyNode):
             node_id="MaybaumOpenRouterVideo",
             display_name="OpenRouter Video",
             category="Maybaum",
-            description="Video generation via OpenRouter (/api/v1/videos, asynchronous). Options appear only if the model supports them.",
+            description="Video generation via OpenRouter (/api/v1/videos, asynchronous).",
             inputs=[
                 OpenRouterKey.Input("api_key", display_name="API Key"),
                 io.String.Input("prompt", multiline=True),
