@@ -1,7 +1,7 @@
 [project]
 name = "maybaum-nodes"
 description = "Text, image and video generation via OpenRouter and fal, plus upscaling, inpainting and frame interpolation via fal. Uses your own API keys, kept in memory only."
-version = "1.2.0"
+version = "1.2.1"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []
