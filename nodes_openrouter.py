@@ -32,6 +32,11 @@ def image_urls(images):
     return [{"type": "image_url", "image_url": {"url": tensor_to_data_uri(image)}} for batch in images for image in batch]
 
 
+def video_url(video):
+    data = video_to_base64_string(video, Types.VideoContainer.MP4, Types.VideoCodec.H264)
+    return {"type": "video_url", "video_url": {"url": f"data:video/mp4;base64,{data}"}}
+
+
 def run_info(api_key, model, usage, start):
     """Info text and the UI data that shows the run cost on the node."""
     parts = [f"Alias: {api_key}", f"Model: {model}", f"Time: {time.time() - start:.1f} s"]
@@ -39,6 +44,77 @@ def run_info(api_key, model, usage, start):
     if cost:
         parts.append(f"Cost: {cost}")
     return " · ".join(parts), {"maybaum_cost": [cost]}
+
+
+class MaybaumOpenRouterLLM(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MaybaumOpenRouterLLM",
+            display_name="OpenRouter LLM",
+            category="Maybaum",
+            description="Text generation with language models via OpenRouter (/api/v1/chat/completions). Options appear only if the model supports them.",
+            inputs=[
+                OpenRouterKey.Input("api_key", display_name="API Key"),
+                io.String.Input("prompt", multiline=True),
+                io.String.Input("system_prompt", multiline=True, tooltip="Instructions for the model. Not sent if empty."),
+                io.Combo.Input("model", options=[], tooltip="Live list from OpenRouter."),
+                io.Combo.Input("reasoning_effort", options=["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+                io.Float.Input("temperature", default=1.0, min=0.0, max=2.0, step=0.05),
+                io.Int.Input("max_tokens", default=0, min=0, max=1000000, tooltip="Upper limit for the answer in tokens, reasoning included. 0 = model default."),
+                io.Int.Input("seed", default=0, min=0, max=2147483647, control_after_generate=True),
+                io.Boolean.Input("json_output", default=False, tooltip="Model answers with a JSON object. Describe the fields in the prompt."),
+                io.Autogrow.Input(
+                    "images",
+                    template=io.Autogrow.TemplatePrefix(io.Image.Input("image"), prefix="image_", min=0, max=16),
+                    tooltip="Images for the model to look at. Each input also accepts a whole batch.",
+                ),
+                io.Video.Input("video", optional=True),
+            ],
+            outputs=[io.String.Output(display_name="text"), io.String.Output(display_name="info")],
+        )
+
+    @classmethod
+    def validate_inputs(cls, model, reasoning_effort, json_output, images=None, input_types=None):
+        checked = openrouter.check_options("chat", model, reasoning_effort=reasoning_effort, json_output=json_output)
+        if checked is not True:
+            return checked
+        return sockets.check(model, openrouter.inputs("chat", model), sockets.linked(input_types))
+
+    @classmethod
+    def execute(cls, api_key, prompt, system_prompt, model, reasoning_effort, temperature, max_tokens, seed, json_output, images=None, video=None):
+        caps = openrouter.capabilities("chat", model)
+        content = [{"type": "text", "text": prompt}]
+        if images:
+            content += image_urls(images.values())
+        if video is not None:
+            content.append(video_url(video))
+        messages = [{"role": "user", "content": content}]
+        if system_prompt.strip():
+            messages.insert(0, {"role": "system", "content": system_prompt})
+        payload = {"model": model, "messages": messages}
+        if reasoning_effort != "auto":
+            payload["reasoning"] = {"effort": reasoning_effort}
+        if "temperature" in caps:
+            payload["temperature"] = temperature
+        if max_tokens and "max_tokens" in caps:
+            payload["max_tokens"] = max_tokens
+        if "seed" in caps:
+            payload["seed"] = seed
+        if json_output:
+            payload["response_format"] = {"type": "json_object"}
+
+        start = time.time()
+        data = openrouter.request(api_key, "POST", "/chat/completions", json=payload).json()
+        if not data.get("choices"):
+            raise RuntimeError(f"OpenRouter returned no answer for model '{model}': {data.get('error')}")
+        choice = data["choices"][0]
+        info, ui = run_info(api_key, model, data.get("usage"), start)
+        if usage := data.get("usage"):
+            info += f" · Tokens: {usage.get('prompt_tokens')} in, {usage.get('completion_tokens')} out"
+        if choice.get("finish_reason") == "length":
+            info += " · Answer cut off at max_tokens"
+        return io.NodeOutput(choice["message"].get("content") or "", info, ui=ui)
 
 
 class MaybaumOpenRouterImage(io.ComfyNode):
@@ -161,8 +237,7 @@ class MaybaumOpenRouterVideo(io.ComfyNode):
             payload["frame_images"] = frames
         references = image_urls(reference_images.values()) if reference_images else []
         if reference_video is not None:
-            video = video_to_base64_string(reference_video, Types.VideoContainer.MP4, Types.VideoCodec.H264)
-            references.append({"type": "video_url", "video_url": {"url": f"data:video/mp4;base64,{video}"}})
+            references.append(video_url(reference_video))
         if references:
             payload["input_references"] = references
 

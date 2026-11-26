@@ -11,7 +11,8 @@ from . import keys
 API_URL = "https://openrouter.ai/api/v1"
 HEADERS = {"HTTP-Referer": "https://maybaum.ch", "X-Title": "Maybaum Custom Nodes"}
 
-# kind ("images" | "videos") -> (load time, {model_id: model entry from /{kind}/models})
+KINDS = ("chat", "images", "videos")
+# kind -> (load time, {model_id: model entry}). Language models come from /models, the others from /{kind}/models.
 _models = {}
 MODELS_TTL = 10 * 60
 # model_id -> (load time, endpoints with prices) for image models. Video prices are in the model list itself.
@@ -34,7 +35,7 @@ def _load_models(kind):
     if models is not None and time.time() - loaded < MODELS_TTL:
         return models
     try:
-        res = requests.get(f"{API_URL}/{kind}/models", headers=HEADERS, timeout=15)
+        res = requests.get(API_URL + ("/models" if kind == "chat" else f"/{kind}/models"), headers=HEADERS, timeout=15)
         res.raise_for_status()
     except requests.RequestException:
         # Keep using the old list while OpenRouter is unreachable.
@@ -84,6 +85,15 @@ def capabilities(kind, model):
             caps["seed"] = True
         if transparent_format(model) is not None:
             caps["transparent_background"] = True
+    elif kind == "chat":
+        entry = _load_models(kind).get(model, {})
+        efforts = _choices((entry.get("reasoning") or {}).get("supported_efforts"))
+        if efforts:
+            caps["reasoning_effort"] = efforts
+        params = entry.get("supported_parameters") or []
+        for name, param in (("temperature", "temperature"), ("max_tokens", "max_tokens"), ("seed", "seed"), ("json_output", "response_format")):
+            if param in params:
+                caps[name] = True
     else:
         entry = _load_models(kind).get(model, {})
         for name in ("resolution", "aspect_ratio", "duration"):
@@ -97,7 +107,11 @@ def capabilities(kind, model):
 
 
 def inputs(kind, model):
-    """See sockets.py. OpenRouter states reference images for image models and frames for video models."""
+    """See sockets.py. OpenRouter states input modalities for language models, reference images for
+    image models and frames for video models."""
+    if kind == "chat":
+        modalities = _load_models(kind).get(model, {}).get("architecture", {}).get("input_modalities") or []
+        return {"images": "optional" if "image" in modalities else "unused", "video": "optional" if "video" in modalities else "unused"}
     if kind == "images":
         references = image_params(model).get("input_references")
         if references is None:
@@ -219,8 +233,21 @@ def _video_estimate(model, duration, resolution, generate_audio, frames, referen
     return "~" + _span([max(r["usd"] * int(duration) + extra, minimum) for r in rates])
 
 
+def _chat_estimate(model):
+    pricing = _load_models("chat")[model]["pricing"]
+    prompt, completion = float(pricing["prompt"]), float(pricing["completion"])
+    # Router models like openrouter/auto state -1, the price depends on the model they pick.
+    if prompt < 0:
+        return ""
+    if prompt == completion == 0:
+        return "free"
+    return f"${prompt * 1e6:.2f}/M in · ${completion * 1e6:.2f}/M out"
+
+
 def estimate(kind, model, values):
     """Cost estimate per run as text, empty if OpenRouter has no prices."""
+    if kind == "chat":
+        return _chat_estimate(model)
     if kind == "images":
         return _image_estimate(model, values["resolution"], values["quality"], int(values["batch"]), int(values["references"]))
     return _video_estimate(model, values["duration"], values["resolution"], values["generate_audio"], int(values["frames"]), int(values["references"]))
@@ -232,7 +259,7 @@ routes = PromptServer.instance.routes
 @routes.get("/maybaum/openrouter/capabilities/{kind}")
 async def list_capabilities(request):
     kind = request.match_info["kind"]
-    if kind not in ("images", "videos"):
+    if kind not in KINDS:
         raise web.HTTPNotFound()
     caps = await asyncio.to_thread(lambda: {m: {"widgets": capabilities(kind, m), "inputs": inputs(kind, m)} for m in _load_models(kind)})
     return web.json_response(caps)
@@ -241,7 +268,7 @@ async def list_capabilities(request):
 @routes.post("/maybaum/openrouter/estimate/{kind}")
 async def get_estimate(request):
     kind = request.match_info["kind"]
-    if kind not in ("images", "videos"):
+    if kind not in KINDS:
         raise web.HTTPNotFound()
     data = await request.json()
     try:

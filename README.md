@@ -1,6 +1,6 @@
 # Maybaum Custom Nodes
 
-ComfyUI-Nodes für Bild- und Videogenerierung über OpenRouter und fal, dazu Upscaling, Inpainting und Frame-Interpolation über fal.
+ComfyUI-Nodes für Text-, Bild- und Videogenerierung über OpenRouter und fal, dazu Upscaling, Inpainting und Frame-Interpolation über fal.
 
 Die Nodes nutzen kostenpflichtige Cloud-Dienste. Es braucht ein eigenes Konto mit API-Key bei OpenRouter, fal oder beiden.
 
@@ -39,6 +39,16 @@ Oben rechts auf der Node stehen die geschätzten Kosten für die aktuellen Einst
 ### OpenRouter API Key, fal API Key
 
 Wählen den Alias eines geladenen Keys. «Manage keys» fügt Keys hinzu, prüft sie beim Anbieter und entfernt sie. Der Ausgang passt nur an Nodes desselben Anbieters.
+
+### OpenRouter LLM
+
+Textgenerierung mit den Sprachmodellen von OpenRouter, z. B. Claude, GPT, Gemini, Llama, DeepSeek. Etwa für Prompts, Bildbeschreibungen oder Übersetzungen.
+
+- **Eingänge:** Prompt, System-Prompt, Bilder (beliebig viele, jedes auch als Batch), Video.
+- **Optionen je nach Modell:** Reasoning-Aufwand, Temperatur, maximale Tokens, Seed, JSON-Ausgabe.
+- **Ausgänge:** Text, `info` mit Tokens.
+
+Die Kosten oben rechts sind der Preis pro Million Tokens für Eingabe und Antwort, da die Länge der Antwort vorher unbekannt ist.
 
 ### OpenRouter Image
 

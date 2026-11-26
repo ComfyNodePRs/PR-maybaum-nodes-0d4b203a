@@ -6,6 +6,17 @@ import { addCostBadge, markInputs } from "./common.js";
 // combo: values from the model, neutral "auto" · max: upper limit from the model, neutral 1
 // toggle: neutral false · keep: value stays, the backend only sends it if supported
 const NODES = {
+    MaybaumOpenRouterLLM: {
+        kind: "chat",
+        widgets: {
+            reasoning_effort: "combo",
+            temperature: "keep",
+            max_tokens: "keep",
+            seed: "keep",
+            json_output: "toggle",
+        },
+        cost: [],
+    },
     MaybaumOpenRouterImage: {
         kind: "images",
         widgets: {
